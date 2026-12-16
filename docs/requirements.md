@@ -230,4 +230,4 @@ DOC-02 is considered complete when:
 
 ---
 
-**Document status:** Reviewed draft. Awaiting final approval before being treated as the requirements baseline.
+**Document status:** Approved baseline (DOC-02).

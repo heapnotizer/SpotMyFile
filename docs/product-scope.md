@@ -10,7 +10,7 @@ Instead of manually browsing directories or remembering exact filenames, users c
 
 **Example:**
 
-> Find the document where I implemented Razorpay EMI payments.
+> That PDF containing my college internship certificate.
 
 SpotMyFile returns matching files with their paths, relevant text excerpts, relevance scores, and explanations of why they matched.
 
@@ -27,22 +27,23 @@ SpotMyFile is a file discovery tool, not a chatbot or an answer-generation syste
 
 ## 3. Supported File Categories
 
-SpotMyFile aims to support four broad categories:
+For the MVP, SpotMyFile supports three broad categories:
 
 | Category | Search capabilities |
 |---|---|
 | Documents | Extracted text, keyword search, semantic search |
-| Source code | Code content, identifiers, keyword and semantic search |
-| Images | Filename and metadata initially; OCR and visual search as advanced capabilities |
+| Images | Filename and available metadata initially; OCR and visual search are deferred |
 | Other files | Filename, path, extension, and available metadata |
 
-Actual format support will be documented separately and expanded based on extraction capabilities.
+Source code indexing and code search are explicitly excluded from the MVP and may be revisited in a future release.
+
+Actual format support is documented in [requirements.md](./requirements.md) and will expand based on extraction capabilities.
 
 ## 4. Search and Retrieval
 
 SpotMyFile will use hybrid retrieval, combining:
 
-- **Keyword retrieval:** BM25 for exact terms, filenames, identifiers, and technical keywords.
+- **Keyword retrieval:** Matching terms in indexed content, filenames, and metadata.
 - **Semantic retrieval:** Vector embeddings to find conceptually related content.
 - **Score fusion:** Combine retrieval rankings into a unified result list.
 
@@ -153,6 +154,8 @@ The following are explicitly excluded from the current product scope:
 - MCP integration.
 - LangGraph-based agent workflows.
 - Desktop GUI implementation in the current phase.
+- Source code indexing and code search (excluded from MVP).
+- OCR and visual-content search for images (deferred beyond MVP).
 - Features that do not directly improve local file discovery.
 
 ## 11. Technical Constraints
@@ -172,12 +175,16 @@ Specific libraries, databases, embedding models, and indexing strategies will be
 
 This product scope is considered established when:
 
-- [ ] Product purpose and expected user workflow are documented.
-- [ ] Supported file categories and search capabilities are defined.
-- [ ] Hybrid retrieval is established as the search approach.
-- [ ] Incremental and scheduled indexing behavior is defined.
-- [ ] Local-only storage and offline requirements are documented.
-- [ ] Optional LLM integration and its limitations are documented.
-- [ ] Error handling and exclusion behavior are defined.
-- [ ] Current non-goals are explicitly documented.
-- [ ] Technical constraints are established without prematurely choosing implementation details.
+- [x] Product purpose and expected user workflow are documented.
+- [x] Supported file categories and search capabilities are defined.
+- [x] Hybrid retrieval is established as the search approach.
+- [x] Incremental and scheduled indexing behavior is defined.
+- [x] Local-only storage and offline requirements are documented.
+- [x] Optional LLM integration and its limitations are documented.
+- [x] Error handling and exclusion behavior are defined.
+- [x] Current non-goals are explicitly documented.
+- [x] Technical constraints are established without prematurely choosing implementation details.
+
+---
+
+**Document status:** Approved MVP baseline (DOC-01).
