@@ -161,6 +161,37 @@ class SQLiteDatabase:
                     )
                     """
                 )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS files (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        path TEXT NOT NULL UNIQUE,
+                        filename TEXT NOT NULL,
+                        extension TEXT NOT NULL,
+                        category TEXT NOT NULL CHECK (category IN ('document', 'image', 'other')),
+                        size_bytes INTEGER NOT NULL,
+                        mtime_ns INTEGER NOT NULL,
+                        content_hash TEXT,
+                        status TEXT NOT NULL CHECK (status IN ('pending', 'indexed', 'failed')),
+                        indexed_at TEXT,
+                        updated_at TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS failures (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        path TEXT NOT NULL,
+                        stage TEXT NOT NULL,
+                        error_type TEXT NOT NULL,
+                        error_message TEXT NOT NULL,
+                        attempts INTEGER NOT NULL DEFAULT 1,
+                        last_failed_at TEXT NOT NULL,
+                        UNIQUE (path, stage)
+                    )
+                    """
+                )
                 row = conn.execute(
                     "SELECT model_id, dimensions FROM index_meta WHERE id = 1"
                 ).fetchone()
