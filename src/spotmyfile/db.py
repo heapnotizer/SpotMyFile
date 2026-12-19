@@ -2,6 +2,7 @@
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
 from typing import Literal
@@ -259,3 +260,124 @@ class SQLiteDatabase:
                 "Re-index with a clean database or restore the matching model configuration."
             )
         return meta
+
+
+class FileRegistry:
+    """Repository helpers for the ``files`` registry and ``failures`` ledger tables."""
+
+    def __init__(self, conn: sqlite3.Connection | None) -> None:
+        """Initialize the registry around an active SQLite connection."""
+        self.conn = conn
+
+    def _require_connection(self) -> sqlite3.Connection:
+        if self.conn is None:
+            raise DatabaseError("Database is not connected; call connect() or initialize() first.")
+        return self.conn
+
+    def register_file(
+        self,
+        file_path: str,
+        filename: str,
+        extension: str,
+        category: Literal["document", "image", "other"],
+        size_bytes: int,
+        mtime_ns: int,
+        content_hash: str | None = None,
+        status: Literal["pending", "indexed", "failed"] = "pending",
+        indexed_at: str | None = None,
+        updated_at: str | None = None,
+    ) -> None:
+        """Insert or update a file record keyed by its unique path."""
+        conn = self._require_connection()
+        timestamp = updated_at or datetime.now(UTC).isoformat()
+
+        sql = """
+        INSERT INTO files (
+            path, filename, extension, category, size_bytes, mtime_ns,
+            content_hash, status, indexed_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(path) DO UPDATE SET
+            filename = excluded.filename,
+            extension = excluded.extension,
+            category = excluded.category,
+            size_bytes = excluded.size_bytes,
+            mtime_ns = excluded.mtime_ns,
+            content_hash = excluded.content_hash,
+            status = excluded.status,
+            indexed_at = excluded.indexed_at,
+            updated_at = excluded.updated_at
+        """
+        with conn:
+            conn.execute(
+                sql,
+                (
+                    file_path,
+                    filename,
+                    extension,
+                    category,
+                    size_bytes,
+                    mtime_ns,
+                    content_hash,
+                    status,
+                    indexed_at,
+                    timestamp,
+                ),
+            )
+
+    def get_file(self, file_path: str) -> sqlite3.Row | None:
+        """Fetch a single file record by path, or ``None`` if absent."""
+        conn = self._require_connection()
+        return conn.execute("SELECT * FROM files WHERE path = ?", (file_path,)).fetchone()
+
+    def list_files(
+        self, status: Literal["pending", "indexed", "failed"] | None = None
+    ) -> list[sqlite3.Row]:
+        """Return all file records, optionally filtered by status."""
+        conn = self._require_connection()
+        sql = "SELECT * FROM files"
+        params: tuple[str, ...] = ()
+        if status is not None:
+            sql += " WHERE status = ?"
+            params = (status,)
+        return conn.execute(sql, params).fetchall()
+
+    def delete_file(self, file_path: str) -> None:
+        """Delete a file record by path if present."""
+        conn = self._require_connection()
+        with conn:
+            conn.execute("DELETE FROM files WHERE path = ?", (file_path,))
+
+    def record_failure(
+        self, file_path: str, stage: str, error_type: str, error_message: str
+    ) -> None:
+        """Insert a failure record or increment attempts on repeated failure."""
+        conn = self._require_connection()
+        now = datetime.now(UTC).isoformat()
+        sql = """
+        INSERT INTO failures (path, stage, error_type, error_message, last_failed_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(path, stage) DO UPDATE SET
+            attempts = attempts + 1,
+            last_failed_at = excluded.last_failed_at,
+            error_type = excluded.error_type,
+            error_message = excluded.error_message
+        """
+        with conn:
+            conn.execute(sql, (file_path, stage, error_type, error_message, now))
+
+    def list_failures(self, stage: str | None = None) -> list[sqlite3.Row]:
+        """Return all failure records, optionally filtered by stage."""
+        conn = self._require_connection()
+        sql = "SELECT * FROM failures"
+        params: tuple[str, ...] = ()
+        if stage is not None:
+            sql += " WHERE stage = ?"
+            params = (stage,)
+        return conn.execute(sql, params).fetchall()
+
+    def clear_failures_by_path(self, file_path: str) -> None:
+        """Remove all failure records associated with ``file_path``."""
+        conn = self._require_connection()
+        with conn:
+            conn.execute("DELETE FROM failures WHERE path = ?", (file_path,))

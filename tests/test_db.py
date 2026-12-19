@@ -10,6 +10,7 @@ from spotmyfile.db import (
     BUSY_TIMEOUT_MS,
     DB_FILENAME,
     DatabaseError,
+    FileRegistry,
     IndexCompatibilityError,
     IndexMeta,
     SQLiteDatabase,
@@ -210,3 +211,142 @@ def test_context_manager_closes_connection(tmp_path: Path) -> None:
     assert db.connection is None
     with pytest.raises(DatabaseError, match="not connected"):
         db.get_index_meta()
+
+
+def test_initialize_creates_files_and_failures_tables(tmp_path: Path) -> None:
+    """Initialize creates index_meta, files, and failures tables."""
+    settings = _make_settings(tmp_path)
+    db_path = settings.paths.data_dir / DB_FILENAME
+
+    with SQLiteDatabase(db_path) as db:
+        db.initialize(settings.embedding)
+        assert db.connection is not None
+        tables = {
+            row["name"]
+            for row in db.connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        assert {"index_meta", "files", "failures"}.issubset(tables)
+
+
+@pytest.mark.parametrize(
+    ("path", "category", "status"),
+    [
+        ("/docs/a.pdf", "code", "pending"),
+        ("/docs/b.pdf", "document", "unknown"),
+    ],
+)
+def test_files_table_constraints_reject_invalid_values(
+    tmp_path: Path, path: str, category: str, status: str
+) -> None:
+    """SQLite CHECK constraints reject invalid category and status values."""
+    settings = _make_settings(tmp_path)
+    db_path = settings.paths.data_dir / DB_FILENAME
+
+    with SQLiteDatabase(db_path) as db:
+        db.initialize(settings.embedding)
+        assert db.connection is not None
+        with pytest.raises(sqlite3.IntegrityError):
+            db.connection.execute(
+                """
+                INSERT INTO files (
+                    path, filename, extension, category, size_bytes, mtime_ns,
+                    content_hash, status, indexed_at, updated_at
+                )
+                VALUES (?, 'a.pdf', '.pdf', ?, 10, 100, NULL, ?, NULL, '2026-01-01T00:00:00Z')
+                """,
+                (path, category, status),
+            )
+
+
+def test_files_table_rejects_duplicate_paths(tmp_path: Path) -> None:
+    """SQLite UNIQUE constraint rejects duplicate file paths."""
+    settings = _make_settings(tmp_path)
+    db_path = settings.paths.data_dir / DB_FILENAME
+
+    with SQLiteDatabase(db_path) as db:
+        db.initialize(settings.embedding)
+        assert db.connection is not None
+        sql = """
+            INSERT INTO files (
+                path, filename, extension, category, size_bytes, mtime_ns,
+                content_hash, status, indexed_at, updated_at
+            )
+            VALUES ('/docs/dup.pdf', 'dup.pdf', '.pdf', 'document', 10, 100,
+                    NULL, 'pending', NULL, '2026-01-01T00:00:00Z')
+        """
+        db.connection.execute(sql)
+        with pytest.raises(sqlite3.IntegrityError):
+            db.connection.execute(sql)
+
+
+def test_file_registry_files_crud_and_upsert(tmp_path: Path) -> None:
+    """FileRegistry writes commit across connections and upsert updates existing paths."""
+    settings = _make_settings(tmp_path)
+    db_path = settings.paths.data_dir / DB_FILENAME
+
+    with SQLiteDatabase(db_path) as db:
+        db.initialize(settings.embedding)
+        registry = FileRegistry(db.connection)
+        registry.register_file(
+            file_path="/docs/report.pdf",
+            filename="report.pdf",
+            extension=".pdf",
+            category="document",
+            size_bytes=100,
+            mtime_ns=1000,
+            content_hash="abc",
+            status="pending",
+        )
+
+    with SQLiteDatabase(db_path) as db:
+        db.connect(mode="write")
+        registry = FileRegistry(db.connection)
+        row = registry.get_file("/docs/report.pdf")
+        assert row is not None
+        assert row["status"] == "pending"
+        assert row["size_bytes"] == 100
+
+        registry.register_file(
+            file_path="/docs/report.pdf",
+            filename="report.pdf",
+            extension=".pdf",
+            category="document",
+            size_bytes=200,
+            mtime_ns=2000,
+            content_hash="def",
+            status="indexed",
+            indexed_at="2026-01-01T00:00:00+00:00",
+        )
+        assert len(registry.list_files(status="indexed")) == 1
+        assert len(registry.list_files(status="pending")) == 0
+
+        registry.delete_file("/docs/report.pdf")
+        assert registry.get_file("/docs/report.pdf") is None
+
+
+def test_file_registry_failures_crud_and_attempts(tmp_path: Path) -> None:
+    """Repeated failures increment attempts and clear_failures_by_path removes them."""
+    settings = _make_settings(tmp_path)
+    db_path = settings.paths.data_dir / DB_FILENAME
+
+    with SQLiteDatabase(db_path) as db:
+        db.initialize(settings.embedding)
+        registry = FileRegistry(db.connection)
+        registry.record_failure("/docs/bad.pdf", "extract", "ParseError", "first error")
+        registry.record_failure("/docs/bad.pdf", "extract", "ParseError", "second error")
+        registry.record_failure("/docs/other.pdf", "hash", "PermissionError", "denied")
+
+    with SQLiteDatabase(db_path) as db:
+        db.connect(mode="write")
+        registry = FileRegistry(db.connection)
+        extract_failures = registry.list_failures(stage="extract")
+        assert len(extract_failures) == 1
+        assert extract_failures[0]["attempts"] == 2
+        assert extract_failures[0]["error_message"] == "second error"
+
+        registry.clear_failures_by_path("/docs/bad.pdf")
+        remaining = registry.list_failures()
+        assert len(remaining) == 1
+        assert remaining[0]["path"] == "/docs/other.pdf"
