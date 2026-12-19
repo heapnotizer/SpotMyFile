@@ -105,11 +105,23 @@ def test_connect_missing_db_raises_without_creating_file(tmp_path: Path, mode: s
     assert not db_path.parent.exists()
 
 
-def test_connect_rejects_invalid_mode(tmp_path: Path) -> None:
-    """Unsupported mode values raise ValueError immediately."""
+@pytest.mark.parametrize("bad_mode", ["create", "invalid"])
+def test_connect_rejects_invalid_mode(tmp_path: Path, bad_mode: str) -> None:
+    """Unsupported mode values (including 'create') raise ValueError immediately."""
     with SQLiteDatabase(tmp_path / DB_FILENAME) as db:
         with pytest.raises(ValueError, match="Unsupported connection mode"):
-            db.connect(mode="invalid")  # type: ignore[arg-type]
+            db.connect(mode=bad_mode)  # type: ignore[arg-type]
+
+
+def test_connect_when_already_connected_raises(tmp_path: Path) -> None:
+    """Calling connect() while already connected raises DatabaseError instead of leaking."""
+    settings = _make_settings(tmp_path)
+    db_path = settings.paths.data_dir / DB_FILENAME
+
+    with SQLiteDatabase(db_path) as db:
+        db.initialize(settings.embedding)
+        with pytest.raises(DatabaseError, match="already connected"):
+            db.connect(mode="read")
 
 
 def test_read_mode_blocks_writes(tmp_path: Path) -> None:
@@ -135,7 +147,9 @@ def test_concurrent_read_succeeds_while_write_transaction_open(tmp_path: Path) -
     db_path = settings.paths.data_dir / DB_FILENAME
 
     with SQLiteDatabase(db_path) as setup:
-        conn = setup.connect(mode="create")
+        setup.initialize(settings.embedding)
+        conn = setup.connection
+        assert conn is not None
         with conn:
             conn.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
             conn.execute("INSERT INTO items (id, name) VALUES (1, 'committed')")
