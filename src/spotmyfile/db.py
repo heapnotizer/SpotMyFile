@@ -11,7 +11,6 @@ import sqlite_vec
 from spotmyfile.config import EmbeddingConfig
 
 DB_FILENAME = "spotmyfile.db"
-SCHEMA_VERSION = 1
 BUSY_TIMEOUT_MS = 5000
 
 
@@ -25,15 +24,13 @@ class IndexCompatibilityError(DatabaseError):
 
 @dataclass(frozen=True)
 class IndexMeta:
-    """Persisted metadata describing the schema version and embedding model of an index.
+    """Persisted metadata describing the embedding model of an index.
 
     Attributes:
-        schema_version: Integer schema version stored in ``index_meta``.
         model_id: Active embedding model identifier used to build the index.
         dimensions: Vector dimensionality produced by ``model_id``.
     """
 
-    schema_version: int
     model_id: str
     dimensions: int
 
@@ -159,25 +156,23 @@ class SQLiteDatabase:
                     """
                     CREATE TABLE IF NOT EXISTS index_meta (
                         id INTEGER PRIMARY KEY CHECK (id = 1),
-                        schema_version INTEGER NOT NULL,
                         model_id TEXT NOT NULL,
                         dimensions INTEGER NOT NULL
                     )
                     """
                 )
                 row = conn.execute(
-                    "SELECT schema_version, model_id, dimensions FROM index_meta WHERE id = 1"
+                    "SELECT model_id, dimensions FROM index_meta WHERE id = 1"
                 ).fetchone()
                 if row is None:
                     conn.execute(
                         """
-                        INSERT INTO index_meta (id, schema_version, model_id, dimensions)
-                        VALUES (1, ?, ?, ?)
+                        INSERT INTO index_meta (id, model_id, dimensions)
+                        VALUES (1, ?, ?)
                         """,
-                        (SCHEMA_VERSION, embedding.model, embedding.dimensions),
+                        (embedding.model, embedding.dimensions),
                     )
                     return IndexMeta(
-                        schema_version=SCHEMA_VERSION,
                         model_id=embedding.model,
                         dimensions=embedding.dimensions,
                     )
@@ -198,7 +193,7 @@ class SQLiteDatabase:
         conn = self._require_connection()
         try:
             row = conn.execute(
-                "SELECT schema_version, model_id, dimensions FROM index_meta WHERE id = 1"
+                "SELECT model_id, dimensions FROM index_meta WHERE id = 1"
             ).fetchone()
         except sqlite3.Error as exc:
             raise DatabaseError(f"Failed to read index metadata: {exc}") from exc
@@ -207,7 +202,6 @@ class SQLiteDatabase:
             raise DatabaseError("Index metadata row is missing from index_meta.")
 
         return IndexMeta(
-            schema_version=int(row["schema_version"]),
             model_id=str(row["model_id"]),
             dimensions=int(row["dimensions"]),
         )

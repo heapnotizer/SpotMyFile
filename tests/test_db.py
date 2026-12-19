@@ -9,7 +9,6 @@ from spotmyfile.config import EmbeddingConfig, Settings, XdgPaths
 from spotmyfile.db import (
     BUSY_TIMEOUT_MS,
     DB_FILENAME,
-    SCHEMA_VERSION,
     DatabaseError,
     IndexCompatibilityError,
     IndexMeta,
@@ -43,7 +42,6 @@ def test_initialize_creates_db_and_index_meta_in_data_dir(tmp_path: Path) -> Non
 
     assert db_path.exists()
     assert meta == IndexMeta(
-        schema_version=SCHEMA_VERSION,
         model_id=settings.embedding.model,
         dimensions=settings.embedding.dimensions,
     )
