@@ -1,0 +1,53 @@
+# SpotMyFile configuration example
+# Copy to: ~/.config/spotmyfile/config.toml
+
+# Directories to discover and index (supports ~ expansion)
+watched_dirs = ["~/Documents"]
+
+[exclusions]
+# Exact directory names to skip anywhere inside a watched directory
+dirs = [
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+    ".cache",
+]
+
+# Exact filenames to skip
+files = [
+    ".DS_Store",
+    "Thumbs.db",
+    ".env",
+]
+
+# File extensions to skip (case-insensitive)
+extensions = [
+    ".tmp",
+    ".swp",
+    ".swo",
+    ".pyc",
+    ".pyo",
+    ".lock",
+]
+
+# Glob patterns matched relative to each watched directory
+globs = []
+
+[embedding]
+# Local CPU-friendly English embedding model (via fastembed / ONNX Runtime)
+model = "BAAI/bge-small-en-v1.5"
+dimensions = 384
+
+[llm]
+# Optional local LLM assistance (core search and indexing work without it)
+enabled = false
+provider = "ollama"
+base_url = "http://127.0.0.1:11434"
+model = ""
