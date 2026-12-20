@@ -4,6 +4,7 @@ import fnmatch
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from stat import S_ISLNK
 from typing import Literal
 
 from spotmyfile.config import ExclusionsConfig, Settings
@@ -232,8 +233,6 @@ class Discovery:
 
                 for filename in sorted(filenames):
                     file_path = root_path / filename
-                    if file_path.is_symlink():
-                        continue
                     if is_excluded(
                         file_path,
                         self.settings.exclusions,
@@ -245,7 +244,8 @@ class Discovery:
                         continue
 
                     try:
-                        stat = file_path.stat(follow_symlinks=False)
+                        # Single lstat avoids redundant syscalls and catches Python 3.12 errors.
+                        stat_result = file_path.stat(follow_symlinks=False)
                     except OSError as exc:
                         failures.append(
                             DiscoveryFailure(
@@ -257,6 +257,9 @@ class Discovery:
                         )
                         continue
 
+                    if S_ISLNK(stat_result.st_mode):
+                        continue
+
                     seen_paths.add(file_path)
                     files.append(
                         DiscoveredFile(
@@ -264,8 +267,8 @@ class Discovery:
                             filename=file_path.name,
                             extension=file_path.suffix.lower(),
                             category=classify_file(file_path),
-                            size_bytes=stat.st_size,
-                            mtime_ns=stat.st_mtime_ns,
+                            size_bytes=stat_result.st_size,
+                            mtime_ns=stat_result.st_mtime_ns,
                         )
                     )
 
