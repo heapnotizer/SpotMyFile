@@ -7,13 +7,25 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from spotmyfile.config import ConfigError, Settings, load_config
+from spotmyfile.db import DatabaseError
+from spotmyfile.indexer import Indexer, IndexLockError
 from spotmyfile.logging_config import configure_logging
 
 
 def _run_index(args: argparse.Namespace, settings: Settings, logger: logging.Logger) -> int:
-    """Placeholder handler for file discovery and indexing (M2–M5)."""
+    """Run single-writer discovery and registry synchronization."""
     logger.info("index command invoked (watched_dirs=%d)", len(settings.watched_dirs))
-    print("Indexing is not implemented yet (scheduled for M2–M5).")
+    try:
+        summary = Indexer(settings).run()
+    except (IndexLockError, DatabaseError) as exc:
+        logger.error("index failed: %s", exc)
+        print(f"Indexing failed: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"Index sync complete: {summary.new} new, {summary.modified} modified, "
+        f"{summary.unchanged} unchanged, {summary.deleted} deleted, {summary.failed} failed."
+    )
     return 0
 
 
