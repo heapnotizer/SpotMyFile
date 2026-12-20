@@ -12,9 +12,9 @@ from spotmyfile.config import (
     Settings,
     XdgPaths,
     get_xdg_paths,
-    is_excluded,
     load_config,
 )
+from spotmyfile.discovery import is_excluded
 
 
 def test_get_xdg_paths_respects_env_without_creating_dirs(

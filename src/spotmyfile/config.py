@@ -1,6 +1,5 @@
 """Configuration models, Linux XDG paths, TOML loader, and exclusion rules."""
 
-import fnmatch
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -264,75 +263,3 @@ def load_config(config_path: Path | None = None, *, paths: XdgPaths | None = Non
         return Settings.model_validate({**raw, "paths": resolved_paths})
     except ValidationError as exc:
         raise ConfigError(str(exc)) from exc
-
-
-def _matches_glob(rel_posix: str, name: str, pattern: str, *, is_dir: bool) -> bool:
-    """Match a glob pattern against a relative POSIX path or basename.
-
-    Patterns without ``'/'`` match the file or directory basename at any depth;
-    patterns containing ``'/'`` match relative to the watched root. A trailing
-    ``'/'`` restricts matching to directories.
-    """
-    if pattern.endswith("/"):
-        if not is_dir:
-            return False
-        pattern = pattern.rstrip("/")
-
-    if "/" not in pattern:
-        return fnmatch.fnmatchcase(name, pattern)
-
-    if fnmatch.fnmatchcase(rel_posix, pattern):
-        return True
-    # Allow leading '**/' to match paths at the watched root as well as subfolders.
-    if pattern.startswith("**/") and fnmatch.fnmatchcase(rel_posix, pattern[3:]):
-        return True
-    return False
-
-
-def is_excluded(
-    path: Path,
-    exclusions: ExclusionsConfig,
-    *,
-    watched_dir: Path | None = None,
-    is_dir: bool = False,
-) -> bool:
-    """Check whether ``path`` matches any configured exclusion rule.
-
-    Evaluates exact directory components, exact filenames, case-insensitive
-    file extensions (including compound suffixes like ``.tar.gz``), and globs
-    without substring false positives (e.g. ``.env`` does not match ``environment.txt``).
-
-    Args:
-        path: Candidate file or directory path to test.
-        exclusions: Configured exclusion rules.
-        watched_dir: Optional root directory containing ``path``. When given,
-            directory and glob rules only inspect the subpath inside ``watched_dir``
-            so ancestor folders above the root cannot trigger exclusions.
-        is_dir: Whether ``path`` represents a directory rather than a file.
-
-    Returns:
-        ``True`` if ``path`` should be skipped, otherwise ``False``.
-    """
-    rel_path = path.relative_to(watched_dir) if watched_dir is not None else path
-    if not rel_path.parts:
-        return False
-
-    # Inspect all components for directories, but only parent components for files.
-    dir_parts = rel_path.parts if is_dir else rel_path.parts[:-1]
-    if any(part in exclusions.dirs for part in dir_parts):
-        return True
-
-    if not is_dir:
-        if path.name in exclusions.files:
-            return True
-
-        ext_set = {ext.lower() for ext in exclusions.extensions}
-        if path.suffix.lower() in ext_set or (
-            len(path.suffixes) > 1 and "".join(path.suffixes).lower() in ext_set
-        ):
-            return True
-
-    rel_posix = rel_path.as_posix()
-    return any(
-        _matches_glob(rel_posix, path.name, pattern, is_dir=is_dir) for pattern in exclusions.globs
-    )
