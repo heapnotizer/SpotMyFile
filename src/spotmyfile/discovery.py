@@ -55,7 +55,12 @@ class DiscoveryFailure:
 
 @dataclass(frozen=True)
 class DiscoveryResult:
-    """Output of a directory discovery pass."""
+    """Output of a directory discovery pass.
+
+    Attributes:
+        files: List of successfully discovered files.
+        failures: List of failures encountered during discovery.
+    """
 
     files: list[DiscoveredFile] = field(default_factory=list)
     failures: list[DiscoveryFailure] = field(default_factory=list)
